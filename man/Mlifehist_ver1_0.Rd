@@ -4,6 +4,12 @@
 \name{Mlifehist_ver1_0}
 \alias{Mlifehist_ver1_0}
 \title{Fisheries natural mortality example}
+\source{
+Then, A.Y., Hoenig, J.M., Hall, N.G., and Hewitt, D.A. (2015).
+  Evaluating the predictive performance of empirical estimators of natural
+  mortality rate using information on over 200 fish species.
+  ICES Journal of Marine Science 72(1): 82-92. \doi{10.1093/icesjms/fsu136}
+}
 \usage{
 data(Mlifehist_ver1_0)
 }
@@ -11,6 +17,6 @@ data(Mlifehist_ver1_0)
 Data used to demonstrate phylogenetic comparative methods for fisheries science. 
 Specifically a copy of the Then et al. database \doi{10.1093/icesjms/fsu136} 
 using file "Mlifehist_ver1.0.csv" accessed from 
-\url{https://www.vims.edu/research/departments/fisheries/programs/mort_db/}
+\code{https://www.vims.edu/research/departments/fisheries/programs/mort_db/}
 }
 \keyword{data}

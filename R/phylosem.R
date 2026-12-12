@@ -2,31 +2,54 @@
 #'
 #' @description Fits a phylogenetic structural equation model
 #'
-#' @inheritParams sem::specifyModel
-#'
-#' @param sem structural equation model structure, passed to either \code{\link[sem]{specifyModel}}
-#'        or \code{\link[sem]{specifyEquations}} and then parsed to control
+#' @param sem Specification for structural equation model structure for
+#'        constructing an interaction among traits along a tree, and then parsed to control
 #'        the set of path coefficients and variance-covariance parameters
 #' @param tree phylogenetic structure, using class \code{\link[ape]{as.phylo}}
-#' @param data data-frame providing variables being modeled.  Missing values are inputted
+#' @param data data-frame providing numeric values for variables being modeled.  Missing values are inputted
 #'        as NA.  If an SEM includes a latent variable (i.e., variable with no available measurements)
 #'        then it still must be inputted as a column of \code{data} with entirely NA values.
-#' @param family Character-vector listing the distribution used for each column of \code{data}, where
-#'        each element must be \code{fixed}, \code{normal}, \code{binomial}, or \code{poisson}.
-#'        \code{family="fixed"} is default behavior and assumes that a given variable is measured exactly.
-#'        Other options correspond to different specifications of measurement error.
+#'        Bernoulli variables must be coded as 0s or 1s, and factors are not allowed.
+#' @param family A named list of families, each returning a class \code{family},
+#'        including [fixed()], [gaussian()], [binomial()], [Gamma()],
+#'        and [poisson()], with names that match levels of
+#'        \code{colnames(data)} to allow different
+#'        families by variable.  Family [fixed()] specifies that states
+#'        are known (i.e., measurements for that variable have no error).
+#'        Other families allow users to supply a link function including `identity`,
+#'        `log`, `logit`, or `cloglog`.  For example
+#'        \code{family = list(y = binomial("logit"), x = fixed())}
+#'        would specify logit-linked Bernoulli distribution for variable `data$y`
+#'        and a fixed (no measurement error) distribution for `data$x`.
+#'        For many variables, it is convenient to do e.g.,
+#'        \code{family = Map(function(.) gaussian(), colnames(tsdata))} rather than writing
+#'        them all manually.
+#' @param covs optional: a character vector of one or more elements, with each element giving a string of variable
+#'        names, separated by commas. Variances and covariances among all variables in each such string are
+#'        added to the model. Warning: covs="x1, x2" and covs=c("x1", "x2") are not equivalent:
+#'        covs="x1, x2" specifies the variance of x1, the variance of x2, and their covariance,
+#'        while covs=c("x1", "x2") specifies the variance of x1 and the variance of x2 but not their covariance.
+#'        These same covariances can be added manually via argument `sem`, but using argument `covs` might
+#'        save time for models with many variables.
 #' @param estimate_ou Boolean indicating whether to estimate an autoregressive (Ornstein-Uhlenbeck)
 #'        process using additional parameter \code{lnalpha},
 #'        corresponding to the \code{model="OUrandomRoot"} parameterization from \pkg{phylolm}
 #'        as listed in \doi{10.1093/sysbio/syu005}
 #' @param estimate_lambda Boolean indicating whether to estimate additional branch lengths for
 #'        phylogenetic tips (a.k.a. the Pagel-lambda term) using additional parameter \code{logitlambda}
+#' @param estimate_xbar character-vector listing columns of \code{data} for which to estimate the mean,
+#'        which is subtracted off of \code{data} prior to evaluating relationships among traits.
+#'        The default \code{estimate_xbar = colnames(data)} estimates the mean for every column.
+#'        If you want to have no \code{xbar} parameters, use \code{estimate_xbar = character()}.
+#'        Specifying \code{estimate_xbar = NULL} estimates the mean for every column
+#'        with at least one non-NA observation, and is appropriate for phylogenetic factor analysis.
 #' @param estimate_kappa Boolean indicating whether to estimate a nonlinear scaling of branch
 #'        lengths (a.k.a. the Pagel-kappa term) using additional parameter \code{lnkappa}
 #' @param data_labels For each row of \code{data}, listing the corresponding name from
 #'        \code{tree$tip.label}.  Default pulls \code{data_labels} from \code{rownames(data)}
-#' @param tmb_inputs optional tagged list that overrides the default constructor
-#'        for TMB inputs (use at your own risk)
+#' @param within_tips Optional list containing output from \code{\link{beverton_holt}}, or other future options,
+#'        representing experimental measurements that are used to estimate trait-cLUWA.
+#'        Default \code{within_tip=NULL} ignores this input.
 #' @param control Output from \code{\link{phylosem_control}}, used to define user
 #'        settings, and see documentation for that function for details.
 #'
@@ -46,12 +69,16 @@
 #'      \pkg{phylosem} and \pkg{phylopath}, standardize each variable to have a standard deviation of 1.0 prior to fitting with \pkg{phylosem}.
 #'
 #' @importFrom stats AIC na.omit nlminb optimHess plogis pnorm rnorm
-#' @importFrom sem sem pathDiagram specifyModel specifyEquations
-#' @importFrom phylopath average_DAGs coef_plot
-#' @importFrom phylobase phylo4d
-#' @importFrom ape Ntip node.depth.edgelength rtree
+#' @importFrom stats rpois gaussian poisson binomial Gamma coef dnorm pchisq
+#' @importFrom stats model.frame model.matrix model.response
+#' @importFrom checkmate assertNumeric assertCharacter assertSubset assert_class
+#' @importFrom checkmate assertDataFrame assertList assertLogical assertClass
+#' @importFrom ape Ntip node.depth.edgelength rtree reorder.phylo rTraitCont
 #' @importFrom TMB compile dynlib MakeADFun sdreport
 #' @importFrom methods is
+#' @importFrom Matrix sparseMatrix solve Cholesky crossprod
+#' @importFrom viridisLite viridis
+#' @importFrom graphics abline legend lines matplot points
 #'
 #' @return
 #' An object (list) of class `phylosem`. Elements include:
@@ -123,20 +150,27 @@
 #' 70(5), 1-21. \doi{10.18637/jss.v070.i05}
 #'
 #' @examples
-#' # Load data set
-#' data(rhino, rhino_tree, package="phylopath")
+#' # Simulate a tree and traits
+#' set.seed(123)
+#' tree = ape::rtree(100)
+#' tree$tip.label = paste0("tip_", seq_len(100))
+#' BM = ape::rTraitCont(tree, sigma = 1)
+#' NL = 0.5 * BM + ape::rTraitCont(tree, sigma = 1)
+#' LS = 0.5 * BM + ape::rTraitCont(tree, sigma = 1)
+#' DD = 0.5 * NL + ape::rTraitCont(tree, sigma = 1)
+#' RS = 0.5 * DD + ape::rTraitCont(tree, sigma = 1)
+#' dat = data.frame(BM = BM, NL = NL, LS = LS, DD = DD, RS = RS)
 #'
-#' # Run phylosem
 #' model = "
 #'   DD -> RS, p1
 #'   BM -> LS, p2
 #'   BM -> NL, p3
 #'   NL -> DD, p4
 #' "
-#' psem = phylosem( sem = model,
-#'           data = rhino[,c("BM","NL","DD","RS","LS")],
-#'           tree = rhino_tree )
+#' psem = phylosem( sem = model, data = dat, tree = tree )
+#' summary(psem)
 #'
+#' \dontrun{
 #' # Convert and plot using phylopath
 #' library(phylopath)
 #' my_fitted_DAG = as_fitted_DAG(psem)
@@ -145,24 +179,9 @@
 #'
 #' # Convert to phylo4d to extract estimated traits and Standard errors
 #' # for all ancestors and tips in the tree.
-#' # In this rhino example, note that species are labeled s1-s100
-#' # and ancestral nodes are not named.
+#' # In this example, note that ancestral nodes are not named.
 #' (traits_est = as_phylo4d(psem))
 #' (traits_SE = as_phylo4d(psem, what="Std. Error"))
-#'
-#' # Convert to sem and plot
-#' library(sem)
-#' my_sem = as_sem(psem)
-#' pathDiagram( model = my_sem,
-#'                   style = "traditional",
-#'                   edge.labels = "values" )
-#' effects( my_sem )
-#'
-#' # Plot using semPlot
-#' if( require(semPlot) ){
-#'   myplot = semPlotModel( my_sem )
-#'   semPaths( my_sem,
-#'                    nodeLabels = myplot@Vars$name )
 #' }
 #'
 #' @useDynLib phylosem, .registration = TRUE
@@ -171,15 +190,24 @@ phylosem <-
 function( sem,
           tree,
           data,
-          family = rep("fixed", ncol(data)),
+          family = Map(function(.) fixed(), colnames(data)),
           covs = colnames(data),
           estimate_ou = FALSE,
           estimate_lambda = FALSE,
           estimate_kappa = FALSE,
           data_labels = rownames(data),
-          tmb_inputs = NULL,
+          estimate_xbar = colnames(data),
+          within_tips = NULL,
           control = phylosem_control() ){
 
+  # MOVING TO SUGGESTS
+  # @importFrom phylopath average_DAGs coef_plot
+  # @importFrom phylobase phylo4d
+  # @importFrom igraph plot.igraph graph_from_data_frame with_sugiyama layout_ graph.adjacency clusters
+  # @importFrom ggraph ggraph geom_edge_arc create_layout rectangle geom_node_text theme_graph
+  # @importFrom ggplot2 aes
+
+  start_time = Sys.time()
   # Function that converts SEM model to a RAM, see `?sem` for more context
   build_ram = function( model, vars ){
     vars = sapply( vars, FUN=function(char){gsub("-", "", gsub(" ", "", char))} )
@@ -189,6 +217,7 @@ function( sem,
 
     # EXCERPT FROM `getAnywhere("sem.semmod")`
     heads = from = to = rep(0, n.paths)
+    moderator = rep( -1, n.paths )
     for (p in 1:n.paths) {
       #path = sem:::parse.path(model[p, 1])
       path = parse_path(model[p, 1])
@@ -202,8 +231,16 @@ function( sem,
     }
     missing_vars = setdiff( c(from,to), vars )
     if( length(missing_vars) > 0 ) stop( "Check `build_ram`:", paste0(missing_vars,sep=", ") )
-
     ram = data.frame(matrix(0, nrow=p, ncol=5))
+
+    # ADD LOGIC FOR MODERATOR VARIABLES
+    which_rows = par.names %in% vars
+    if( any(which_rows) ){
+      heads[which_rows] = ifelse( heads[which_rows] == 1, 3, heads[which_rows] )
+      moderator[which_rows] = match( par.names[which_rows], vars )
+      par.names[which_rows] = NA
+    }
+
     pars = na.omit(unique(par.names))
     ram[, 1] = heads
     ram[, 2] = apply(outer(vars, to, "=="), 2, which)
@@ -213,29 +250,47 @@ function( sem,
       ram[, 4] = unlist(lapply(par.nos, function(x) if (length(x)==0){0}else{x}))
     }
     ram[, 5] = startvalues
-    colnames(ram) = c("heads", "to", "from", "parameter", "start")
+    ram[, 6] = moderator
+    colnames(ram) = c("heads", "to", "from", "parameter", "start", "moderator")
     return(ram)
   }
 
-  # Errors / warnings;  not using `assertthat::assert_that` to avoid dependency
-  #if( estimate_ou==FALSE & fixed_root==TRUE ){
-  #  stop("`fixed_root=TRUE` is only applicable when `estimate_ou=TRUE`")
-  #}
-  #if( measurement_error==TRUE & estimate_lambda==TRUE ){
-  #  stop("measurement errors using `measurement_error=TRUE` are confounded with `estimate_lambda=TRUE`")
-  #}
-  # General error checks
-  if( isFALSE(is(control, "phylosem_control")) ) stop("`control` must be made by `phylosem_control()`")
-
-  if( isFALSE(is(tree, "phylo")) ){
-    stop("Check `tree` input")
+  # Process `estimate_xbar`
+  if( is.null(estimate_xbar) ){ # is TRUE for estimate_xbar = c()
+    estimate_xbar = na.omit( ifelse(colSums(!is.na(data))==0, NA, colnames(data)) )
   }
+
+  # Check for errors
+  assertDataFrame( data, types = "numeric" )
+  assertClass( tree, classes = "phylo" )
+  assertClass( control, classes = "phylosem_control" )
+  assertList( family, types = "family" )
+  assertLogical( estimate_ou, len = 1 )
+  assertLogical( estimate_lambda, len = 1 )
+  assertLogical( estimate_kappa, len = 1 )
+  assertSubset( estimate_xbar, choices = colnames(data), empty.ok = TRUE )
+  assertCharacter( data_labels, len = nrow(data) )
+  assertSubset( data_labels, choices = c(tree$tip.label,tree$node.label) )
+
+  # Check within_tips
+  if(is.null(within_tips)) within_tips = list()
+  assertList( within_tips, types = "phylosem_within_tips" )
+  #n_p = length(within_tips)
+  within_tips_type = sapply( within_tips, FUN = function(x) x$type )
+  if( any(within_tips_type == "BH") ){
+    if( isFALSE( "phi" %in% colnames(data)) ){
+      stop("`data` must include `phi` if any `within_tips` has type = `BH`")
+    }
+  }
+  assertSubset( within_tips_type, choices = c("BH","linear"), empty.ok = TRUE )
+
   if( !("edge.length" %in% names(tree)) ){
     stop("`tree` must include `edge.length` slot")
   }
-  familycode_j = sapply( tolower(family), FUN=switch, "fixed"=0, "normal"=1, "norm"=1, "binomial"=2, "binom"=2, "poisson"=3, "pois"=3, "gamma"=4, NA )
-  if( any(is.na(familycode_j)) ) stop("Check `family`")
   if( any(is.nan(as.matrix(data))) ) stop("Please remove `NaN` values from data, presumably switching to `NA` values")
+  if( any(sapply(data, is.factor)) ) stop("Please remove factors from `data`")
+  if( length(tree$tip.label) != Ntip(tree) ) stop("'tree$tip.label' must have same lnegth as the number of tips")
+  if( length(tree$tip.label) != length(unique(tree$tip.label)) ) stop("'tree$tip.label' cannot be contain duplicate values")
 
   #
   SEM_model = tryCatch(
@@ -253,6 +308,11 @@ function( sem,
   }
   RAM = build_ram( SEM_model, colnames(data) )
 
+  # Check for errors in RAM
+  if( any(is.na(as.numeric(RAM[,5])) & (RAM[,4]==0) & (RAM[,1] %in% c(1,2))) ){
+    stop("Some starting value for a fixed parameter is NA.  Please fix")
+  }
+
   #
   n_tip = Ntip(tree)
   vroot = n_tip + 1
@@ -261,102 +321,318 @@ function( sem,
   height_v = node.depth.edgelength(tree)
   # seems like length_e + height_v should be equal in an ultrametric tree
   if(vroot %in% edge_ez[,2]) stop("Check for problems")
-  if(any(length_e==0)) stop("`tree` contains an edge with length of zero; please fix")
+  if( estimate_lambda==FALSE ){
+    if(any( length_e==0)) stop("if `estimate_lambda==FALSE`, `tree` cannot contains any edge with length of zero")
+  }
+  if( estimate_lambda==TRUE ){
+    if(any( (length_e==0) & (edge_ez[,2]>n_tip) )) stop("if `estimate_lambda==TRUE`, `tree` cannot contains any interior edge with length of zero")
+  }
 
   # associate each datum with tree
   v_i = match( data_labels, c(tree$tip.label,tree$node.label) )
-  if(any(is.na(v_i))){
-    stop("Check that all `data_labels` are present in `c(tree$tip.label,tree$node.label)`")
+
+  # distribution/link
+  build_distributions <-
+  function( variables ){
+
+    # Construct log_sigma based on family
+    remove_last = function(x) x[-length(x)]
+
+    # Fixed values
+    sigma_j = lapply(
+      family,
+      FUN = function(x){
+        switch(
+          x$family[length(x$family)],
+          "fixed" = c(),
+          "gaussian" = NA,
+          "poisson" = c(),
+          "binomial" = c(),
+          "Gamma" = NA,
+          "categorical" = c()
+        )
+      }
+    )
+    Nsigma_j = sapply(sigma_j, length)
+    sigmastart_j = remove_last(cumsum(c(0,Nsigma_j)))
+    names(sigmastart_j) = variables
+
+    #
+    family_code = sapply(
+      family,
+      FUN = function(x){
+        c(
+          "fixed" = 0,
+          "gaussian" = 1,
+          "binomial" = 2,
+          "bernoulli" = 2,
+          "poisson" = 3,
+          "Gamma" = 4,
+          "categorical" = 5
+        )[x$family]
+      }
+    )
+    link_code = sapply(
+      family,
+      FUN = function(x){
+        c(
+          "identity" = 0,
+          "log" = 1,
+          "logit" = 2,
+          "cloglog" = 3,
+          "mlogit" = 4
+        )[x$link]
+      }
+    )
+    group = sapply(
+      family,
+      FUN = function(x){
+        ifelse(is.null(x$group),NA,x$group)
+      }
+    )
+    group = as.numeric(factor(group))
+    group = ifelse( is.na(group), 0, group )
+    out = list(
+      family_code = family_code,
+      link_code = link_code,
+      group = group,
+      Nsigma_j = Nsigma_j,
+      sigmastart_j = sigmastart_j,
+      sigma_j = sigma_j
+    )
+    return(out)
+  }
+  family = family[match(colnames(data), names(family))]
+  distributions = build_distributions( colnames(data) )
+  if( any(is.na(distributions$familycode_j)) ) stop("Check `family`")
+
+  # Build data_list (not called data collision with function argument)
+  data_list = list(
+    n_tip = n_tip,
+    edge_ez = edge_ez - 1,
+    length_e = length_e,
+    RAM = as.matrix(RAM[,c(1:4,6)]),
+    RAMstart = as.numeric( RAM[,5] ),
+    estimate_ou = estimate_ou,
+    estimate_lambda = estimate_lambda,
+    estimate_kappa = estimate_kappa,
+    height_v = height_v,
+    y_ij = as.matrix(data),
+    v_i = v_i - 1,
+    familycode_j = distributions$family_code,
+    linkcode_j = distributions$link_code,
+    sigmastart_j = distributions$sigmastart_j,
+    group_j = distributions$group
+  )
+
+  # Build parameters
+  rmatrix = function(nrow, ncol) matrix(rnorm(nrow*ncol),nrow=nrow,ncol=ncol)
+  parameters = list(
+    beta_z = rep(0.1, max(RAM[,4])),
+    lnsigma_z = rep(0, sum(distributions$Nsigma_j)),
+    lnalpha = log(1),
+    logitlambda = plogis(2),
+    lnkappa = log(1),
+    x_vj = 0.1 * rmatrix( nrow=nrow(edge_ez)+1, ncol=ncol(data) ),
+    xbar_j = rep(0,ncol(data))
+  )
+  # Build map
+  map = list()
+  # Start off map$x_vj, which has multiple constraints
+  map$x_vj = array( 1:prod(dim(parameters$x_vj)), dim=dim(parameters$x_vj) )
+
+  # Turn off root for any variable with no measurements (i.e., latent-variables are defined with fixed mean)
+  # Removing this in 2.0.0
+  #map$x_vj[data$n_tip+1,] = ifelse( colSums(!is.na(data))==0, NA, map$x_vj[data$n_tip+1,] )
+
+  # Settings
+  for( j in 1:ncol(data)){
+    if( data_list$familycode_j[j] == 0 ){
+      # Fix random-effects for tips at their observed values
+      parameters$x_vj[v_i,j] = ifelse( is.na(data_list$y_ij[,j]), parameters$x_vj[v_i,j], data_list$y_ij[,j] )
+      map$x_vj[v_i,j] = ifelse( is.na(data_list$y_ij[,j]), map$x_vj[v_i,j], NA )
+    }
+  }
+  if( estimate_ou==FALSE ){
+    map$lnalpha = factor(NA)
+  }
+  if( estimate_ou==FALSE ){
+    # Turn off xbar for any BM variable
+    # Removing this in 2.0.0
+    #map$xbar_j = factor(rep( NA, length(parameters$xbar_j) ))
+
+    # Fixing root for any BM variable
+    # Adding this in 2.0.0
+    map$x_vj[data_list$n_tip+1,] = NA
+    parameters$x_vj[data_list$n_tip+1,] = 0      # in CPP, root value is redefined as xbar_j
+  }#else{
+  #  #map$xbar_j = factor( ifelse(colSums(!is.na(data))==0, NA, 1:ncol(data)) )
+  #  map$xbar_j = factor( ifelse(colnames(data) %in% estimate_xbar, seq_len(ncol(data)), NA) )
+  #}
+  if( estimate_lambda==FALSE ){
+    map$logitlambda = factor(NA)
+  }
+  if( estimate_kappa==FALSE ){
+    map$lnkappa = factor(NA)
   }
 
-  #
-  if( is.null(tmb_inputs) ){
-    # Build data
-    data_list = list( "n_tip" = n_tip,
-                      "edge_ez" = edge_ez - 1,
-                      "length_e" = length_e,
-                      "RAM" = as.matrix(RAM[,1:4]),
-                      "RAMstart" = as.numeric(RAM[,5]),
-                      "estimate_ou" = estimate_ou,
-                      "estimate_lambda" = estimate_lambda,
-                      "estimate_kappa" = estimate_kappa,
-                      "height_v" = height_v,
-                      "y_ij" = as.matrix(data),
-                      "v_i" = v_i - 1,
-                      "familycode_j" = familycode_j )
+  map$xbar_j = factor( ifelse(colnames(data) %in% estimate_xbar, seq_len(ncol(data)), NA) )
 
-    # Build parameters
-    rmatrix = function(nrow, ncol) matrix(rnorm(nrow*ncol),nrow=nrow,ncol=ncol)
-    parameters_list = list( "beta_z" = rep(0.1, max(RAM[,4])),
-                            "lnsigma_j" = rep(0,ncol(data)),
-                            "lnalpha" = log(1),
-                            "logitlambda" = plogis(2),
-                            "lnkappa" = log(1),
-                            "x_vj" = 0.1 * rmatrix( nrow=nrow(edge_ez)+1, ncol=ncol(data) ),
-                            "xbar_j" = rep(0,ncol(data)) )
-    # Build map
-    map_list = list()
-    # Start off map_list$x_vj, which has multiple constraints
-    map_list$x_vj = array( 1:prod(dim(parameters_list$x_vj)), dim=dim(parameters_list$x_vj) )
-    # Turn off root for any variable with no measurements (i.e., latent-variables are defined with fixed mean)
-    map_list$x_vj[data_list$n_tip+1,] = ifelse( colSums(!is.na(data))==0, NA, map_list$x_vj[data_list$n_tip+1,] )
+  # wrap up map$x_vj
+  map$x_vj = factor(map$x_vj)
+  #map$lnsigma_j = factor(map$lnsigma_j)
 
-    # Settings
-    map_list$lnsigma_j = 1:length(parameters_list$lnsigma_j)
-    for( j in 1:ncol(data)){
-      # Turn off SD of measurement error
-      if( familycode_j[j] %in% c(0,2,3) ){
-        map_list$lnsigma_j[j] = NA
-      }
-      if( familycode_j[j] == 0 ){
-        # Fix random-effects for tips at their observed values
-        parameters_list$x_vj[v_i,j] = ifelse( is.na(data_list$y_ij[,j]), parameters_list$x_vj[v_i,j], data_list$y_ij[,j] )
-        map_list$x_vj[v_i,j] = ifelse( is.na(data_list$y_ij[,j]), map_list$x_vj[v_i,j], NA )
-      }
-    }
-    if( estimate_ou==FALSE ){
-      map_list$lnalpha = factor(NA)
-    }
-    if( estimate_ou==FALSE ){
-      map_list$xbar_j = factor(rep( NA, length(parameters_list$xbar_j) ))
-    }else{
-      map_list$xbar_j = factor( ifelse(colSums(!is.na(data))==0, NA, 1:ncol(data)) )
-    }
-    if( estimate_lambda==FALSE ){
-      map_list$logitlambda = factor(NA)
-    }
-    if( estimate_kappa==FALSE ){
-      map_list$lnkappa = factor(NA)
-    }
-
-    # wrap up map_list$x_vj
-    map_list$x_vj = factor(map_list$x_vj)
-    map_list$lnsigma_j = factor(map_list$lnsigma_j)
-
-    # Build random
-    random = c("x_vj")
-
-    # Bundle
-    tmb_inputs = list( map_list=map_list, parameters_list=parameters_list, data_list=data_list, random=random )
+  # Build random
+  if( isTRUE(control$use_REML) ){
+    random = c("x_vj", "xbar_j")
   }else{
-    if(!all(c() %in% names(tmb_inputs)) ){
-      stop("Check contents of `tmb_inputs`")
-    }
+    random = c("x_vj")
   }
+
+  # Deal with within_tip = "BH"
+  if( any(within_tips_type == "BH") ){
+    bh_list = lapply(
+      which(within_tips_type == "BH"),
+      FUN = function(i){
+        cbind(
+          experiment = i,
+          #form = ifelse( within_tips[[i]]$form == "MLER", 1, 2 ),
+          within_tips[[i]]$data[,c("R","S","SPRF0","M")]
+        )
+      }
+    )
+    v_p = match(
+      sapply(within_tips[within_tips_type=="BH"], function(x) x$taxon),
+      c(tree$tip.label,tree$node.label)
+    )
+    bh_data = do.call( rbind, bh_list )
+    options_pz = cbind( SD_logb = sapply(within_tips, FUN = function(x) x$SD_logb) )
+
+    # Augment data
+    data_list = c(
+      data_list,
+      list(
+        j_phi = which( colnames(data) == "phi" ) - 1,
+        v_p = v_p - 1,
+        p_k = bh_data$experiment - 1,
+        beverton_holt_form = control$beverton_holt_form,
+        W_kz = as.matrix(bh_data[,c('R','S','SPRF0','M')]),
+        #variation_in_compensation = within_tips$variation_in_compensation,
+        options_pz = options_pz
+      )
+    )
+
+    # Augment parameters
+    parameters$logsigmaR_p = rep(0, sum(within_tips_type == "BH"))
+    parameters$logb_p = rep(0, sum(within_tips_type == "BH"))
+
+    # OPTIONAL:  Add variation in phi for populations within species
+    if( isTRUE(control$beverton_holt_variation) ){
+      parameters$phi_p = rep(0, sum(within_tips_type == "BH"))
+      parameters$logsigma_phi = 1
+      random = c(random, "phi_p")
+    }else{
+      parameters$phi_p = numeric(0)
+      parameters$logsigma_phi = numeric(0)
+    }
+  }else{
+    parameters$logsigmaR_p = numeric(0)
+    parameters$logb_p = numeric(0)
+  }
+
+  # Deal with within_tip = "linear"
+  if( any(within_tips_type == "linear") ){
+    # Unpack
+    within_tips_linear = within_tips[within_tips_type == "linear"]
+    X_list = lapply(within_tips_linear, function(x) x$X )
+    cols <- unique(unlist(lapply(X_list, function(x) colnames(x) )))
+    X_lm <- do.call(
+      rbind,
+      lapply( X_list, function(x) expand_matrix(x,cols) )
+    )
+    y_l = do.call(
+      c,
+      lapply( within_tips_linear, function(x) x$y )
+    )
+    linear_taxon = rep(
+      sapply( within_tips_linear, function(x) x$taxon ),
+      times = sapply(X_list,nrow)
+    )
+    v_l = match( linear_taxon, c(tree$tip.label,tree$node.label) )
+    if( any(is.na(v_l)) ) stop("some taxon in within_tips does not match tree")
+    linear_sigma = factor(do.call(
+      c,
+      lapply( within_tips_linear, function(x) x$sigma_name )
+    ))
+    q_l = rep( as.numeric(linear_sigma), times = sapply(X_list,nrow) )
+    j_m = match( colnames(X_lm), colnames(data) )
+    varies_m = !is.na(j_m)
+    j_m = ifelse( is.na(j_m), 0, j_m )
+
+    # Augment data
+    data_list = c(
+      data_list,
+      list(
+        varies_m = varies_m,
+        j_m = j_m - 1,          # only uses values where varies_m = 1
+        v_l = v_l - 1,
+        X_lm = X_lm,
+        y_l = y_l,
+        q_l = q_l - 1
+      )
+    )
+
+    # Augment parameters
+    parameters$logsigmaY_q = rep(0, max(q_l))
+    parameters$gamma_m = rep(0, ncol(X_lm))
+    map$gamma_m = factor(ifelse( varies_m, NA, seq_len(ncol(X_lm)) ))
+  }else{
+    parameters$logsigmaY_q = numeric(0)
+    parameters$gamma_m = numeric(0)
+  }
+
+  # Bundle
+  tmb_inputs = list(
+    map = map,
+    parameters = parameters,
+    data = data_list,
+    random = random
+  )
+
+  if(!is.null(control$map)) tmb_inputs$map = control$map
+  if(!is.null(control$parameters)) tmb_inputs$parameters = control$parameters
+  if(!is.null(control$data)) tmb_inputs$data = control$data
+  if(!is.null(control$random)) tmb_inputs$random = control$random
+
+  # During development
+  #setwd(R'(C:\Users\jtuth\Documents\GitHub\phylosem\src)')
+  #dyn.unload( dynlib("phylosem") )
+  #TMB::compile("phylosem.cpp", framework = "TMBad")
+  #dyn.load( dynlib("phylosem") )
+
+  # Necessary when using variables as paths
+  TMB::config(tmbad.atomic_sparse_log_determinant = FALSE, DLL = "phylosem")
 
   # Build TMB object
-  obj = MakeADFun( data = tmb_inputs$data_list,
-                        parameters = tmb_inputs$parameters_list,
-                        map = tmb_inputs$map_list,
-                        random = tmb_inputs$random,
-                        DLL = "phylosem" )
+  obj = MakeADFun(
+    data = tmb_inputs$data,
+    parameters = tmb_inputs$parameters,
+    map = tmb_inputs$map,
+    random = tmb_inputs$random,
+    profile = control$profile,
+    DLL = "phylosem"
+  )
   if(control$quiet==FALSE) list_parameters(obj)
-  results = list( "data" = data,
-                  "SEM_model" = SEM_model,
-                  "obj" = obj,
-                  "call" = match.call(),
-                  "tree" = tree,
-                  "tmb_inputs" = tmb_inputs )
+  results = list(
+    data = data,
+    within_tips = within_tips,
+    data_labels = data_labels,
+    SEM_model = SEM_model,
+    obj = obj,
+    call = match.call(),
+    tree = tree,
+    tmb_inputs = tmb_inputs
+  )
 
   # Export stuff
   if( control$run_model==FALSE ){
@@ -375,12 +651,16 @@ function( sem,
   results$opt = list( "par"=obj$par )
   for( i in seq_len(max(0,control$nlminb_loops)) ){
     if( isFALSE(control$quiet) ) message("Running nlminb_loop #", i)
-    results$opt = nlminb( start = results$opt$par,
-                  objective = obj$fn,
-                  gradient = obj$gr,
-                  control = list( eval.max = control$eval.max,
-                                  iter.max = control$iter.max,
-                                  trace = control$trace ) )
+    results$opt = nlminb(
+      start = results$opt$par,
+      objective = obj$fn,
+      gradient = obj$gr,
+      control = list(
+        eval.max = control$eval.max,
+        iter.max = control$iter.max,
+        trace = control$trace
+      )
+    )
   }
 
   # Newtonsteps
@@ -396,15 +676,21 @@ function( sem,
   if( isTRUE(control$getsd) ){
     if( isFALSE(control$quiet) ) message("Running sdreport")
     Hess_fixed = optimHess( par=results$opt$par, fn=obj$fn, gr=obj$gr )
-    results$sdrep = sdreport( obj,
-                              hessian.fixed=Hess_fixed,
-                              getJointPrecision = control$getJointPrecision )
+    results$sdrep = sdreport(
+      obj,
+      hessian.fixed = Hess_fixed,
+      getJointPrecision = control$getJointPrecision
+    )
+    if( isTRUE(control$getJointPrecision) ){
+      results$L_jointPrecision = Matrix::Cholesky( results$sdrep$jointPrecision, LDL = FALSE )
+    }
   }else{
     results$sdrep = NULL
   }
 
   results$report = obj$report()
   results$parhat = obj$env$parList()
+  results$run_time = Sys.time() - start_time
   class(results) = "phylosem"
   return( results )
 }
@@ -429,8 +715,23 @@ function( sem,
 #' @param run_model Boolean indicating whether to estimate parameters (the default), or
 #'        instead to return the model inputs and compiled TMB object without running;
 #' @param quiet Boolean indicating whether to run model printing messages to terminal or not;
+#' @param use_REML Boolean indicating whether to use Restricted Maximum Likelihood (REML)
+#'        estimation, i.e., treate xbar_j as a random effect.  phylosem prior to release
+#'        2.0.0 always used REML, so the default is TRUE to maintain backwards
+#'        consistency.  Using REML will mitigate one (small) source of bias in
+#'        estimated variance parameters.
 #' @param getJointPrecision whether to get the joint precision matrix.  Passed
 #'        to \code{\link[TMB]{sdreport}}.
+#' @param profile Parameters to profile out of the likelihood (this subset will be
+#'        appended to random with Laplace approximation disabled).
+#' @param beverton_holt_variation when supplying \code{\link{beverton_holt}} to \code{within_tips},
+#'        whether to include variation among stocks within species in phi
+#' @param beverton_holt_form when supplying \code{\link{beverton_holt}} to \code{within_tips},
+#'        whether phi represents maximum lifetime or maximum annual excess replacement
+#' @param data optional \code{data} that replaces \code{tmb_list$data}
+#' @param parameters optional \code{parameters} that replaces \code{tmb_list$parameters}
+#' @param random optional \code{random} that replaces \code{tmb_list$random}
+#' @param map optional \code{map} that replaces \code{tmb_list$map}
 #'
 #' @return
 #' An S3 object of class "phylosem_control" that specifies detailed model settings,
@@ -446,7 +747,18 @@ function( nlminb_loops = 1,
           getsd = TRUE,
           quiet = FALSE,
           run_model = TRUE,
-          getJointPrecision = FALSE ){
+          use_REML = TRUE,
+          getJointPrecision = FALSE,
+          profile = c(),
+          beverton_holt_variation = FALSE,
+          beverton_holt_form = c("MLER", "MAER"),
+          data = NULL,
+          parameters = NULL,
+          random = NULL,
+          map = NULL ){
+
+  # Checks
+  beverton_holt_form = match.arg(beverton_holt_form)
 
   # Return
   structure( list(
@@ -458,7 +770,15 @@ function( nlminb_loops = 1,
     getsd = getsd,
     quiet = quiet,
     run_model = run_model,
-    getJointPrecision = getJointPrecision
+    use_REML = use_REML,
+    getJointPrecision = getJointPrecision,
+    profile = profile,
+    beverton_holt_variation = beverton_holt_variation,
+    beverton_holt_form = beverton_holt_form,
+    data = data,
+    parameters = parameters,
+    random = random,
+    map = map
   ), class = "phylosem_control" )
 }
 
@@ -491,24 +811,49 @@ print.phylosem <- function(x, ...)
 #' @method coef phylosem
 #' @export
 coef.phylosem = function( object, standardized=FALSE, ... ){
+
   beta_z = object$opt$par[names(object$opt$par)=="beta_z"]
-  RAM = object$obj$env$data$RAM
-  if(nrow(RAM) != nrow(object$SEM_model)) stop("Check assumptions")
-  for( i in which(RAM[,1]==1) ){
-    if( standardized==TRUE ){
-      beta_z[i] = beta_z[i] * abs(beta_z[which( RAM[,'from']==RAM[i,'from'] & RAM[,'to']==RAM[i,'from'] )])
-      beta_z[i] = beta_z[i] / abs(beta_z[which( RAM[,'from']==RAM[i,'to'] & RAM[,'to']==RAM[i,'to'] )])
+  if( is.null(object$sdrep) | isTRUE(standardized) ){
+    se_z = NA * beta_z
+  }else{
+    se_z = sqrt(diag(object$sdrep$cov.fixed))[names(object$sdrep$par.fixed)=="beta_z"]
+  }
+
+  # RAM has different length than beta_z
+  RAM_i = object$obj$env$data$RAM
+  if(nrow(RAM_i) != nrow(object$SEM_model)) stop("Check assumptions")
+
+  # Get betas and SEs for length of RAM_i
+  beta_i = beta_z[ifelse(RAM_i[,4]==0, NA, RAM_i[,4])]
+    beta_i = ifelse( is.na(beta_i), as.numeric(object$SEM_model[,3]), beta_i )
+  se_i = se_z[ifelse(RAM_i[,4]==0, NA, RAM_i[,4])]
+
+  # change for standardized values
+  for( i in which(RAM_i[,1]==1) ){
+    if( isTRUE(standardized) ){
+      beta_i[i] = beta_i[i] * abs(beta_i[which( RAM_i[,'from']==RAM_i[i,'from'] & RAM_i[,'to']==RAM_i[i,'from'] )])
+      beta_i[i] = beta_i[i] / abs(beta_i[which( RAM_i[,'from']==RAM_i[i,'to'] & RAM_i[,'to']==RAM_i[i,'to'] )])
     }
   }
+
   # Report variances
-  for( i in which(RAM[,1]==2) ){
-    if( RAM[i,'from'] == RAM[i,'to'] ){
-      beta_z[i] = beta_z[i]^2
+  for( i in which(RAM_i[,1]==2) ){
+    if( RAM_i[i,'from'] == RAM_i[i,'to'] ){
+      beta_i[i] = beta_i[i]^2
+      se_i[i] = NA
     }
   }
-  SEM_params = beta_z[ifelse(RAM[,4]==0, NA, RAM[,4])]
-  SEM_params = ifelse( is.na(SEM_params), as.numeric(object$SEM_model[,3]), SEM_params )
-  return( data.frame(Path=object$SEM_model[,1], Parameter=object$SEM_model[,2], Estimate=SEM_params ) )
+
+  # Compile
+  out = data.frame(
+    Path = object$SEM_model[,1],
+    from = names(object$data)[RAM_i[,'from']],
+    to = names(object$data)[RAM_i[,'to']],
+    Parameter = object$SEM_model[,2],
+    Estimate = beta_i,
+    SE = se_i
+  )
+  return( out )
 }
 
 #' @title Extract Variance-Covariance Matrix
@@ -550,11 +895,14 @@ function( object,
   return( V )
 }
 
-# @title Extract the (marginal) log-likelihood of a phylosem model
-#
-# @return object of class \code{logLik} with attributes
-#   \item{val}{log-likelihood}
-#   \item{df}{number of parameters}
+#' @title Extract the (marginal) log-likelihood of a phylosem model
+#'
+#' @param object Output from \code{phylosem}
+#' @param ... Not used
+#'
+#' @return object of class \code{logLik} with attributes
+#'   \item{val}{log-likelihood}
+#'   \item{df}{number of parameters}
 #' @importFrom stats logLik
 #' @export
 logLik.phylosem <- function(object, ...) {
@@ -578,9 +926,6 @@ logLik.phylosem <- function(object, ...) {
 #' @export
 summary.phylosem = function( object, ... ){
 
-  # Errors
-  if(is.null(object$sdrep)) stop("Please re-run with `getsd=TRUE`")
-
   # Easy of use
   RAM = object$obj$env$data$RAM
 
@@ -588,18 +933,18 @@ summary.phylosem = function( object, ... ){
   Intercepts = data.frame(
     Path = NA,
     VarName = paste0("Intercept_", colnames(object$data) ),
-    Estimate = as.list(object$sdrep, "Estimate", report=TRUE)$intercept_j,
-    StdErr = as.list(object$sdrep, "Std. Error", report=TRUE)$intercept_j
+    Estimate = object$report$intercept_j
   )
+  if(!is.null(object$sdrep)) Intercepts$StdErr = as.list(object$sdrep, "Std. Error", report=TRUE)$intercept_j
   #rownames(Intercepts) = paste0("Intercept_", colnames(object$data) )
 
   # Slopes
   Slopes = data.frame(
     Path = object$SEM_model[which(RAM[,1]==1),1],
     VarName = object$SEM_model[which(RAM[,1]==1),2],
-    Estimate = c(NA,as.list(object$sdrep, "Estimate")$beta_z)[RAM[which(RAM[,1]==1),4]+1],
-    StdErr = c(NA,as.list(object$sdrep, "Std. Error")$beta_z)[RAM[which(RAM[,1]==1),4]+1]
+    Estimate = c(NA,object$parhat$beta_z)[RAM[which(RAM[,1]==1),4]+1]
   )
+  if(!is.null(object$sdrep)) Slopes$StdErr = c(NA,as.list(object$sdrep, "Std. Error")$beta_z)[RAM[which(RAM[,1]==1),4]+1]
   # Plug in if fixed
   #Slopes$Estimate = ifelse( is.na(object$SEM_model[which(RAM[,1]==1),3]), Slopes$Estimate, as.numeric(object$SEM_model[which(RAM[,1]==1),3]) )
   Slopes$Estimate = ifelse( is.na(Slopes$Estimate), as.numeric(object$SEM_model[which(RAM[,1]==1),3]), Slopes$Estimate )
@@ -611,9 +956,9 @@ summary.phylosem = function( object, ... ){
   Variances = data.frame(
     Path = object$SEM_model[which(RAM[,1]==2),1],
     VarName = object$SEM_model[which(RAM[,1]==2),2],
-    Estimate = c(NA,as.list(object$sdrep, "Estimate")$beta_z)[RAM[which(RAM[,1]==2),4]+1],
-    StdErr = c(NA,as.list(object$sdrep, "Std. Error")$beta_z)[RAM[which(RAM[,1]==2),4]+1]
+    Estimate = c(NA,object$parhat$beta_z)[RAM[which(RAM[,1]==2),4]+1]
   )
+  if(!is.null(object$sdrep)) Variances$StdErr = c(NA,as.list(object$sdrep, "Std. Error")$beta_z)[RAM[which(RAM[,1]==2),4]+1]
   # Plug in if fixed
   #Variances$Estimate = ifelse( is.na(object$SEM_model[which(RAM[,1]==2),3]), Variances$Estimate, as.numeric(object$SEM_model[which(RAM[,1]==2),3]) )
   Variances$Estimate = ifelse( is.na(Variances$Estimate), as.numeric(object$SEM_model[which(RAM[,1]==2),3]), Variances$Estimate )
@@ -623,8 +968,10 @@ summary.phylosem = function( object, ... ){
 
   #
   Coefs = rbind( Intercepts, Slopes, Variances )
-  Coefs = cbind( Coefs, "t.value"=abs(Coefs$Estimate)/Coefs$StdErr )
-  Coefs = cbind( Coefs, "p.value"=2*(1-pnorm(abs(Coefs$t.value))) )
+  if(!is.null(object$sdrep)){
+    Coefs = cbind( Coefs, "t.value"=abs(Coefs$Estimate)/Coefs$StdErr )
+    Coefs = cbind( Coefs, "p.value"=2*(1-pnorm(abs(Coefs$t.value))) )
+  }
 
   out = list(
     call = object$call,
@@ -636,69 +983,172 @@ summary.phylosem = function( object, ... ){
   return(out)
 }
 
-#' @title predict values for new tip
+#' @title Plot phylosem
 #'
-#' @description Predict phylosem
-#'
-#' @inheritParams phytools::bind.tip
+#' @description Plot from a fitted \code{phylosem} model
 #'
 #' @param x Output from \code{\link{phylosem}}
-#' @param ... passed to \code{\link[phytools]{bind.tip}}
+#' @param y Not used
+#' @param edge_label Whether to plot parameter names, estimated values,
+#'        or estimated values along with stars indicating significance at
+#'        0.05, 0.01, or 0.001 levels (based on two-sided Wald tests)
+#' @param vertices optional charater vector, listing variables to plot
+#'        and subsetting edges to only plot those connecting those vertices
+#' @param keep_twoheaded whether to included two-headed arrows
+#' @param digits integer indicating the number of decimal places to be used
+#' @param style Whether to make a graph using \code{igraph} or \code{ggraph}
+#' @param ... arguments passed to \code{igraph::plot.igraph}
 #'
-#' @return predict new values
+#' @details
+#' This function coerces output from a graph and then plots the graph.
 #'
-#' @method predict phylosem
+#' @return
+#' Invisibly returns the output from \code{igraph::graph_from_data_frame}
+#' which was passed to \code{igraph::plot.igraph} for plotting.
+#'
+#' @method plot phylosem
 #' @export
-#predict.phylosem <-
-#function( x,
-#          tip.label = "new_tip",
-#          edge.length = NULL,
-#          where = NULL,
-#          ... ){
-#
-#  if( is.character(where) ){
-#    where = which( c(x$tree$tip.label,x$tree$node.label) == where )
-#    if(length(where)!=1) stop("`where` not found in `tree$tip.label` or `tree$node.label`")
-#  }
-#
-#  # Return existing prediction OR rebuild
-#  if( where <= Ntip(x$tree) ){
-#    out = x$report$x_vj[where,]
-#  }else{
-#    # Add default edge.length
-#    if(is.null(edge.length)){
-#      if(is.ultrametric(x$tree)){
-#        # node.depth, node.height, node.depth.edgelength
-#        node_depth = node.depth.edgelength(x$tree)
-#        edge_length = x$tree$edge.length
-#        node_edgeout_length = edge_length[ match(1:(Ntip(x$tree)+Nnode(x$tree)),x$tree$edge[,1]) ]
-#        node_and_edgeout_depth = node_depth + ifelse( is.na(node_edgeout_length), 0, node_edgeout_length )
-#        tree_depth = max(node_and_edgeout_depth)
-#        edge.length = tree_depth - node_depth[where]
-#      }else{
-#        stop("Must supply `edge.length`")
-#      }
-#    }
-#
-#    # build new tree
-#    tree_new = phytools::bind.tip( x$tree,
-#                                   tip.label = tip.label,
-#                                   edge.length = edge.length,
-#                                   where = where,
-#                                   position = 0,
-#                                   ... )
-#
-#    # refit
-#    Args = as.list(x$call[-1])
-#    Args$tree = tree_new
-#    Args$startpar = x$opt$par
-#    Args$quiet = TRUE
-#    psem_new = do.call("phylosem", Args )
-#
-#    # extract
-#    out = psem_new$report$x_vj[ which(psem_new$tree$tip.label == tip.label), ]
-#  }
-#
-#  names(out) = colnames(x$data)
-#  return( out )
-#}
+plot.phylosem <-
+function( x,
+          y,
+          edge_label = c("name","value"),
+          digits = 2,
+          vertices = NULL,
+          keep_twoheaded = FALSE,
+          style = c("ggraph","igraph"),
+          ... ){
+
+  style = match.arg(style)
+  edge_label = match.arg(edge_label)
+
+  # Check Suggested packages at run time
+  if( !requireNamespace("igraph", quietly = TRUE) ){
+    stop("Please install package 'igraph' to use `plot.phylosem`", call. = FALSE)
+  }
+  if( style == "ggraph" ){
+    if( !requireNamespace("ggraph", quietly = TRUE) || !requireNamespace("ggplot2", quietly = TRUE) ){
+      stop("Please install packages 'ggraph' and 'ggplot2' to use `style = 'ggraph'`, or use `style = 'igraph'`", call. = FALSE)
+    }
+  }
+
+  # Extract stuff
+  out = coef(x)
+
+  # Format inputs
+  DF = data.frame(
+    from = out$from,
+    to = out$to,
+    name = out$Parameter,
+    estimate = out$Estimate,
+    round_estimate = round(out$Estimate, digits=digits),
+    SE = out$SE,
+    wald_pvalue = (1 - pchisq( (out$Estimate / out$SE)^2, df = 1 ))
+  )
+  if( isFALSE(keep_twoheaded) ){
+    DF = DF[ which(DF$from != DF$to), ]
+  }
+
+  if( edge_label=="value"){
+    DF$label = DF$round_estimate
+  }else if( edge_label=="name"){
+    DF$label = DF$name
+  }
+
+  if( is.null(vertices) ){
+    vertices = union( out$to, out$from )
+  }else{
+    DF = DF[ which((DF$from %in% vertices) & (DF$to %in% vertices)), ]
+  }
+
+  # Create and plotgraph
+  pg <- igraph::graph_from_data_frame(
+    d = DF,
+    directed = TRUE,
+    vertices = data.frame(vertices)
+  )
+  out = list( DF = DF, pg = pg )
+
+  # Two plot styles
+  if(style=="igraph"){
+    coords = igraph::layout_(pg, igraph::with_sugiyama())
+    plot( pg, layout = coords, ... )
+  }
+  if(style=="ggraph"){
+    # Modified from phylopath::plot.DAG
+    algorithm = 'sugiyama'
+    manual_layout = NULL
+    text_size = 6
+    box_x = 12
+    box_y = 8
+    edge_width = 1
+    curvature = 0
+    rotation = 0
+    flip_x = FALSE
+    flip_y = FALSE
+    label = DF$label
+    l = ggraph::create_layout(pg, 'igraph', algorithm = algorithm)
+    arrow = grid::arrow(type = 'closed', 18, grid::unit(15, 'points'))
+    gplot = ggraph::ggraph(l) +
+      ggraph::geom_edge_arc(
+        ggplot2::aes(label = label),
+        strength = curvature, arrow = arrow, edge_width = edge_width,
+        end_cap = ggraph::rectangle(box_x, box_y, 'mm'),
+        start_cap = ggraph::rectangle(box_x, box_y, 'mm')
+      ) +
+      ggraph::geom_node_text(ggplot2::aes_(label = ~name), size = text_size) +
+      ggraph::theme_graph(base_family = 'sans')
+    plot(gplot)
+    out$gplot = gplot
+  }
+  return(invisible(out))
+}
+
+#' @title Calculate total effects
+#'
+#' @description
+#' Calculate a data frame of total effects representing the
+#' estimated effect of a change in any variable on every other variable.
+#'
+#' @param object Output from \code{\link{phylosem}}
+#'
+#' @details
+#' Total effects are taken from the Leontief matrix \eqn{\mathbf{(I-P)^{-1}}},
+#' where \eqn{\mathbf{P}} is the path matrix across variables.
+#' \eqn{\mathbf{(I-P)}^{-1} \mathbf{\delta} }
+#' calculates the effect of a perturbation represented by vector \eqn{\mathbf{\delta}}
+#'
+#' @return
+#' A data frame listing the time-lag (lag), variable that is undergoing some
+#' exogenous change (from), and the variable being impacted (to), along with the
+#' total effect (total_effect) including direct and indirect pathways, and the
+#' partial "direct" effect (direct_effect)
+#'
+#' @export
+total_effect <-
+function( object ){
+
+  # Checks
+  checkmate::assert_class( object, "phylosem" )
+
+  # Extract path matrix
+  P_kk = object$report$Rho_jj
+
+  # Define innovations
+  IminusRho_kk = diag(nrow(P_kk)) - P_kk
+
+  # Calculate partial effect
+  Partial_kj = P_kk
+
+  # Calculate total effect using sparse matrices
+  Total_kj = solve(IminusRho_kk)
+
+  # Make into data frame
+  out = expand.grid(
+    "to" = colnames(object$data),
+    "from" = colnames(object$data)
+  )
+  out$total_effect = as.vector(Total_kj)
+  out$direct_effect = as.vector(Partial_kj)
+  out$indirect_effect = out$total_effect - out$direct_effect
+  return(out)
+}

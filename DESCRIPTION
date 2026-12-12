@@ -1,8 +1,8 @@
 Package: phylosem
 Type: Package
 Title: Phylogenetic Structural Equation Model
-Version: 1.1.4
-Date: 2024-04-02
+Version: 2.0.0
+Date: 2026-12-12
 Authors@R: 
     c(person(given = "James",
              family = "Thorson",
@@ -15,11 +15,12 @@ Authors@R:
              email = "wouter@zoology.ubc.ca",
              comment = c(ORCID = "0000-0002-7366-1868"))
     )
-Imports: sem, ape, phylobase, phylopath, methods
+Imports: ape, methods, checkmate, Matrix, viridisLite, graphics
 Depends: TMB, R (>= 4.0.0),
-Suggests: semPlot, TreeTools, Rphylopars, phylolm, fishtree, phyr,
-        knitr, rmarkdown, ggplot2, testthat, phylosignal, adephylo
-Enhances: phytools, DiagrammeR
+Suggests: ggplot2, igraph, ggraph, phylobase, phylopath, semPlot,
+        TreeTools, Rphylopars, phylolm, fishtree, phyr, knitr,
+        rmarkdown, testthat, phylosignal, adephylo
+Enhances: phytools, DiagrammeR, tmbstan
 LinkingTo: RcppEigen, TMB
 Description: Applies phylogenetic comparative methods (PCM) and phylogenetic trait imputation using 
     structural equation models (SEM), extending methods from Thorson et al. (2023) <doi:10.1111/2041-210X.14076>.  
@@ -30,14 +31,17 @@ Description: Applies phylogenetic comparative methods (PCM) and phylogenetic tra
     are described in Thorson and van der Bijl (2023) <doi:10.1111/jeb.14234>. 
 License: GPL-3
 Encoding: UTF-8
-RoxygenNote: 7.3.1
 VignetteBuilder: knitr
 URL: https://james-thorson-noaa.github.io/phylosem/
 BugReports: https://github.com/James-Thorson-NOAA/phylosem/issues
+Config/roxygen2/version: 8.1.2
+LazyData: true
 NeedsCompilation: yes
-Packaged: 2024-04-02 20:47:55 UTC; James.Thorson
-Author: James Thorson [aut, cre] (<https://orcid.org/0000-0001-7415-1010>),
-  Wouter van der Bijl [ctb] (<https://orcid.org/0000-0002-7366-1868>)
+Packaged: 2026-12-12 19:26:40 UTC; jtuth
+Author: James Thorson [aut, cre] (ORCID:
+    <https://orcid.org/0000-0001-7415-1010>),
+  Wouter van der Bijl [ctb] (ORCID:
+    <https://orcid.org/0000-0002-7366-1868>)
 Maintainer: James Thorson <James.Thorson@noaa.gov>
 Repository: CRAN
-Date/Publication: 2024-04-02 21:15:03 UTC
+Date/Publication: 2026-12-12 20:00:02 UTC

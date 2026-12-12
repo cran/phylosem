@@ -5,41 +5,84 @@ S3method(best,compare_phylosem)
 S3method(choice,compare_phylosem)
 S3method(coef,phylosem)
 S3method(logLik,phylosem)
+S3method(plot,phylosem)
+S3method(plot,predict_phylosem)
+S3method(predict,phylosem)
 S3method(print,phylosem)
 S3method(summary,phylosem)
 S3method(vcov,phylosem)
 export(as_fitted_DAG)
 export(as_phylo4d)
-export(as_sem)
 export(average)
 export(best)
+export(beverton_holt)
+export(categorical)
 export(choice)
 export(compare_phylosem)
+export(fixed)
+export(linear)
 export(list_parameters)
 export(phylosem)
 export(phylosem_control)
-importFrom(TMB,MakeADFun)
-importFrom(TMB,compile)
-importFrom(TMB,dynlib)
-importFrom(TMB,sdreport)
-importFrom(ape,Ntip)
-importFrom(ape,node.depth.edgelength)
-importFrom(ape,rtree)
+export(total_effect)
+importFrom(Matrix,
+  Cholesky,
+  crossprod,
+  solve,
+  sparseMatrix
+)
+importFrom(TMB,
+  MakeADFun,
+  compile,
+  dynlib,
+  sdreport
+)
+importFrom(ape,
+  Ntip,
+  node.depth.edgelength,
+  rTraitCont,
+  reorder.phylo,
+  rtree
+)
+importFrom(checkmate,
+  assertCharacter,
+  assertClass,
+  assertDataFrame,
+  assertList,
+  assertLogical,
+  assertNumeric,
+  assertSubset,
+  assert_class
+)
+importFrom(graphics,
+  abline,
+  legend,
+  lines,
+  matplot,
+  points
+)
 importFrom(methods,is)
-importFrom(phylobase,phylo4d)
-importFrom(phylopath,average_DAGs)
-importFrom(phylopath,coef_plot)
-importFrom(sem,pathDiagram)
-importFrom(sem,sem)
-importFrom(sem,specifyEquations)
-importFrom(sem,specifyModel)
-importFrom(stats,AIC)
-importFrom(stats,logLik)
-importFrom(stats,na.omit)
-importFrom(stats,nlminb)
-importFrom(stats,optimHess)
-importFrom(stats,plogis)
-importFrom(stats,pnorm)
-importFrom(stats,rnorm)
-importFrom(stats,vcov)
+importFrom(stats,
+  AIC,
+  Gamma,
+  binomial,
+  coef,
+  dnorm,
+  gaussian,
+  logLik,
+  model.frame,
+  model.matrix,
+  model.response,
+  na.omit,
+  nlminb,
+  optimHess,
+  pchisq,
+  plogis,
+  pnorm,
+  poisson,
+  rnorm,
+  rpois,
+  vcov
+)
+importFrom(viridisLite,viridis)
 useDynLib(phylosem, .registration = TRUE)

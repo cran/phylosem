@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+
+<html>
+
+<head>
+
+<meta charset="utf-8" />
+<meta name="generator" content="pandoc" />
+<meta http-equiv="X-UA-Compatible" content="IE=EDGE" />
+
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<meta name="author" content="James T. Thorson" />
+
+
+<title>phylosem model description</title>
+
+<script>// Pandoc 2.9 adds attributes on both header and div. We remove the former (to
+// be compatible with the behavior of Pandoc < 2.8).
+document.addEventListener('DOMContentLoaded', function(e) {
+  var hs = document.querySelectorAll("div.section[class*='level'] > :first-child");
+  var i, h, a;
+  for (i = 0; i < hs.length; i++) {
+    h = hs[i];
+    if (!/^h[1-6]$/i.test(h.tagName)) continue;  // it should be a header h1-h6
+    a = h.attributes;
+    while (a.length > 0) h.removeAttribute(a[0].name);
+  }
+});
+</script>
+
+<style type="text/css">
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+span.underline{text-decoration: underline;}
+div.column{display: inline-block; vertical-align: top; width: 50%;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+</style>
+
+
+
+<style type="text/css">
+code {
+white-space: pre;
+}
+.sourceCode {
+overflow: visible;
+}
+</style>
+<style type="text/css" data-origin="pandoc">
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+{ counter-reset: source-line 0; }
+pre.numberSource code > span
+{ position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+{ content: counter(source-line);
+position: relative; left: -1em; text-align: right; vertical-align: baseline;
+border: none; display: inline-block;
+-webkit-touch-callout: none; -webkit-user-select: none;
+-khtml-user-select: none; -moz-user-select: none;
+-ms-user-select: none; user-select: none;
+padding: 0 4px; width: 4em;
+color: #aaaaaa;
+}
+pre.numberSource { margin-left: 3em; border-left: 1px solid #aaaaaa; padding-left: 4px; }
+div.sourceCode
+{ }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+code span.al { color: #ff0000; font-weight: bold; } 
+code span.an { color: #60a0b0; font-weight: bold; font-style: italic; } 
+code span.at { color: #7d9029; } 
+code span.bn { color: #40a070; } 
+code span.bu { color: #008000; } 
+code span.cf { color: #007020; font-weight: bold; } 
+code span.ch { color: #4070a0; } 
+code span.cn { color: #880000; } 
+code span.co { color: #60a0b0; font-style: italic; } 
+code span.cv { color: #60a0b0; font-weight: bold; font-style: italic; } 
+code span.do { color: #ba2121; font-style: italic; } 
+code span.dt { color: #902000; } 
+code span.dv { color: #40a070; } 
+code span.er { color: #ff0000; font-weight: bold; } 
+code span.ex { } 
+code span.fl { color: #40a070; } 
+code span.fu { color: #06287e; } 
+code span.im { color: #008000; font-weight: bold; } 
+code span.in { color: #60a0b0; font-weight: bold; font-style: italic; } 
+code span.kw { color: #007020; font-weight: bold; } 
+code span.op { color: #666666; } 
+code span.ot { color: #007020; } 
+code span.pp { color: #bc7a00; } 
+code span.sc { color: #4070a0; } 
+code span.ss { color: #bb6688; } 
+code span.st { color: #4070a0; } 
+code span.va { color: #19177c; } 
+code span.vs { color: #4070a0; } 
+code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } 
+</style>
+<script>
+// apply pandoc div.sourceCode style to pre.sourceCode instead
+(function() {
+  var sheets = document.styleSheets;
+  for (var i = 0; i < sheets.length; i++) {
+    if (sheets[i].ownerNode.dataset["origin"] !== "pandoc") continue;
+    try { var rules = sheets[i].cssRules; } catch (e) { continue; }
+    var j = 0;
+    while (j < rules.length) {
+      var rule = rules[j];
+      // check if there is a div.sourceCode rule
+      if (rule.type !== rule.STYLE_RULE || rule.selectorText !== "div.sourceCode") {
+        j++;
+        continue;
+      }
+      var style = rule.style.cssText;
+      // check if color or background-color is set
+      if (rule.style.color === '' && rule.style.backgroundColor === '') {
+        j++;
+        continue;
+      }
+      // replace div.sourceCode by a pre.sourceCode rule
+      sheets[i].deleteRule(j);
+      sheets[i].insertRule('pre.sourceCode{' + style + '}', j);
+    }
+  }
+})();
+</script>
+
+
+
+<style type="text/css">
+
+div.csl-bib-body { }
+div.csl-entry {
+clear: both;
+}
+.hanging div.csl-entry {
+margin-left:2em;
+text-indent:-2em;
+}
+div.csl-left-margin {
+min-width:2em;
+float:left;
+}
+div.csl-right-inline {
+margin-left:2em;
+padding-left:1em;
+}
+div.csl-indent {
+margin-left: 2em;
+}
+</style>
+
+<style type="text/css">body {
+background-color: #fff;
+margin: 1em auto;
+max-width: 700px;
+overflow: visible;
+padding-left: 2em;
+padding-right: 2em;
+font-family: "Open Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+font-size: 14px;
+line-height: 1.35;
+}
+#TOC {
+clear: both;
+margin: 0 0 10px 10px;
+padding: 4px;
+width: 400px;
+border: 1px solid #CCCCCC;
+border-radius: 5px;
+background-color: #f6f6f6;
+font-size: 13px;
+line-height: 1.3;
+}
+#TOC .toctitle {
+font-weight: bold;
+font-size: 15px;
+margin-left: 5px;
+}
+#TOC ul {
+padding-left: 40px;
+margin-left: -1.5em;
+margin-top: 5px;
+margin-bottom: 5px;
+}
+#TOC ul ul {
+margin-left: -2em;
+}
+#TOC li {
+line-height: 16px;
+}
+table {
+margin: 1em auto;
+border-width: 1px;
+border-color: #DDDDDD;
+border-style: outset;
+border-collapse: collapse;
+}
+table th {
+border-width: 2px;
+padding: 5px;
+border-style: inset;
+}
+table td {
+border-width: 1px;
+border-style: inset;
+line-height: 18px;
+padding: 5px 5px;
+}
+table, table th, table td {
+border-left-style: none;
+border-right-style: none;
+}
+table thead, table tr.even {
+background-color: #f7f7f7;
+}
+p {
+margin: 0.5em 0;
+}
+blockquote {
+background-color: #f6f6f6;
+padding: 0.25em 0.75em;
+}
+hr {
+border-style: solid;
+border: none;
+border-top: 1px solid #777;
+margin: 28px 0;
+}
+dl {
+margin-left: 0;
+}
+dl dd {
+margin-bottom: 13px;
+margin-left: 13px;
+}
+dl dt {
+font-weight: bold;
+}
+ul {
+margin-top: 0;
+}
+ul li {
+list-style: circle outside;
+}
+ul ul {
+margin-bottom: 0;
+}
+pre, code {
+background-color: #f7f7f7;
+border-radius: 3px;
+color: #333;
+white-space: pre-wrap; 
+}
+pre {
+border-radius: 3px;
+margin: 5px 0px 10px 0px;
+padding: 10px;
+}
+pre:not([class]) {
+background-color: #f7f7f7;
+}
+code {
+font-family: Consolas, Monaco, 'Courier New', monospace;
+font-size: 85%;
+}
+p > code, li > code {
+padding: 2px 0px;
+}
+div.figure {
+text-align: center;
+}
+img {
+background-color: #FFFFFF;
+padding: 2px;
+border: 1px solid #DDDDDD;
+border-radius: 3px;
+border: 1px solid #CCCCCC;
+margin: 0 5px;
+}
+h1 {
+margin-top: 0;
+font-size: 35px;
+line-height: 40px;
+}
+h2 {
+border-bottom: 4px solid #f7f7f7;
+padding-top: 10px;
+padding-bottom: 2px;
+font-size: 145%;
+}
+h3 {
+border-bottom: 2px solid #f7f7f7;
+padding-top: 10px;
+font-size: 120%;
+}
+h4 {
+border-bottom: 1px solid #f7f7f7;
+margin-left: 8px;
+font-size: 105%;
+}
+h5, h6 {
+border-bottom: 1px solid #ccc;
+font-size: 105%;
+}
+a {
+color: #0033dd;
+text-decoration: none;
+}
+a:hover {
+color: #6666ff; }
+a:visited {
+color: #800080; }
+a:visited:hover {
+color: #BB00BB; }
+a[href^="http:"] {
+text-decoration: underline; }
+a[href^="https:"] {
+text-decoration: underline; }
+
+code > span.kw { color: #555; font-weight: bold; } 
+code > span.dt { color: #902000; } 
+code > span.dv { color: #40a070; } 
+code > span.bn { color: #d14; } 
+code > span.fl { color: #d14; } 
+code > span.ch { color: #d14; } 
+code > span.st { color: #d14; } 
+code > span.co { color: #888888; font-style: italic; } 
+code > span.ot { color: #007020; } 
+code > span.al { color: #ff0000; font-weight: bold; } 
+code > span.fu { color: #900; font-weight: bold; } 
+code > span.er { color: #a61717; background-color: #e3d2d2; } 
+</style>
+
+
+
+
+</head>
+
+<body>
+
+
+
+
+<h1 class="title toc-ignore">phylosem model description</h1>
+<h4 class="author">James T. Thorson</h4>
+
+
+<div id="TOC">
+<ul>
+<li><a href="#phylogenetic-structural-equation-models" id="toc-phylogenetic-structural-equation-models">Phylogenetic structural
+equation models</a>
+<ul>
+<li><a href="#viewpoint-1-software-interface" id="toc-viewpoint-1-software-interface">Viewpoint 1: Software
+interface</a></li>
+<li><a href="#viewpoint-2-mathematical-details" id="toc-viewpoint-2-mathematical-details">Viewpoint 2: Mathematical
+details</a></li>
+<li><a href="#measurement-errors" id="toc-measurement-errors">Measurement errors</a></li>
+</ul></li>
+<li><a href="#works-cited" id="toc-works-cited">Works cited</a></li>
+</ul>
+</div>
+
+<!-- math bold nonitalic -->
+<!-- math nonitalic -->
+<div id="phylogenetic-structural-equation-models" class="section level1">
+<h1>Phylogenetic structural equation models</h1>
+<p><code>phylosem</code> is an R package for fitting phylogenetic
+structural equation models (PSEMs). The package generalizes features in
+existing R packages:</p>
+<ul>
+<li><code>sem</code> for structural equation models (SEMs);</li>
+<li><code>phylosem</code> for comparison among alternative path
+models;</li>
+<li><code>phylolm</code> for fitting large linear models that arise as
+when specifying a SEM with one endogenous variable and multiple
+exogenous and independent variables;</li>
+<li><code>Rphylopars</code> for interpolating missing values when
+specifying a SEM with an unstructured (full rank) covariance among
+variables;</li>
+</ul>
+<p>In model configurations that can be fitted by both
+<code>phylosem</code> and these other packages, we have confirmed that
+results are nearly identical or otherwise identified reasons that
+results differ.</p>
+<p><code>phylosem</code> involves a simple user-interface that specifies
+the SEM using notation from package <code>sem</code> and the
+phylogenetic tree using package <code>ape</code>. It allows uers to
+specify common models for the covariance including:</p>
+<ul>
+<li>Brownian motion (BM);</li>
+<li>Ornstein-Uhlenbeck (OU);</li>
+<li>Pagel’s lambda;</li>
+<li>Pagel’s kappa;</li>
+</ul>
+<p>Output can be coerced to standard formats so that
+<code>phylosem</code> can use plotting and summary functions form other
+packages. Available output formats include:</p>
+<ul>
+<li><code>sem</code>, for plotting the estimated SEM and summarizing
+direct and indirect effects;</li>
+<li><code>phylopath</code>, for plotting and model comparison;</li>
+<li><code>phylo4d</code> in R-package <code>phylobase</code> for
+plotting estimated traits;</li>
+</ul>
+<p>Package <em>phylosem</em> <span class="citation">(Thorson and Bijl
+2023)</span> involves specifying a phylogenetic structural equation
+model (PSEM). This PSEM be viewed either:</p>
+<ol style="list-style-type: decimal">
+<li><em>Weak interpretation</em>: as an expressive interface to
+parameterize the correlation among life-history traits, using as many or
+few parameters as might be appropriate; or</li>
+<li><em>Strong interpretation</em>: as a structural causal model,
+allowing predictions about the consequence of counterfactual changes to
+the system.</li>
+</ol>
+<p>We introduce PSEM first from the perspective of a software user
+(i.e., the interface) and then from the perspective of a statistician
+(i.e., the equations and their interpretation).</p>
+<div id="viewpoint-1-software-interface" class="section level3">
+<h3>Viewpoint 1: Software interface</h3>
+<p>To specify a PSEM, the user uses <em>arrow notation</em>derived from
+package <code>sem</code> <span class="citation">(Fox 2006)</span>. For
+example, to specify that evolutionary chnages in trait <span class="math inline">\(x\)</span> causes a change in trait <span class="math inline">\(y\)</span>, we specify:</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a>x <span class="ot">-&gt;</span> y, slope</span>
+<span id="cb1-2"><a href="#cb1-2" tabindex="-1"></a>x <span class="ot">&lt;-</span><span class="er">&gt;</span> x, sd_x</span>
+<span id="cb1-3"><a href="#cb1-3" tabindex="-1"></a>y <span class="ot">&lt;-</span><span class="er">&gt;</span> y, sd_y</span></code></pre></div>
+<p>This then estimates a single parameter representing the impact of
+<span class="math inline">\(x\)</span> on <span class="math inline">\(y\)</span> (specified with one-headed arrows), as
+well as the square root (Cholesky decomposition) of the exogenous
+covariance of of model variables (specified with two-headed arrows). See
+<code>?phylosem</code> Details section for more details about
+syntax.</p>
+<p>PSEM interactions can be as complicated or simple as desired, and can
+include:</p>
+<ol style="list-style-type: decimal">
+<li>Latent variables and loops (i.e., they are not restricted to
+directed acyclic graphs);</li>
+<li>Values that are fixed a priori, where the
+<code>parameter_name</code> is provided as <code>NA</code> and the
+starting value that follows is the fixed value;</li>
+<li>Values that are mirrored among path coefficients, where the same
+<code>parameter_name</code> is provided for multiple rows of the text
+file.</li>
+</ol>
+<p>The user also specifies a distribution for measurement errors for
+each variable using arguement <code>family</code>, and a dated
+phylogenetic tree <code>tree</code> that is used to represent
+evolutionary correlations.</p>
+</div>
+<div id="viewpoint-2-mathematical-details" class="section level3">
+<h3>Viewpoint 2: Mathematical details</h3>
+<p>The PSEM defines a generalized linear mixed model (GLMM) for a <span class="math inline">\(V \times J\)</span> matrix <span class="math inline">\(\mathbf{Y}\)</span>, where <span class="math inline">\(y_{vj}\)</span> is the measurement for vertex
+<span class="math inline">\(v\)</span> for variable <span class="math inline">\(j\)</span>, where vertex <span class="math inline">\(v\)</span> can be either an ancestral node or a
+tip (i.e., PSEM estimates ancestral traits jointly with tips). This
+measurement matrix can include missing values <span class="math inline">\(y_{tj} = \mathrm{NA}\)</span>, and it will
+estimate a <span class="math inline">\(V \times J\)</span> matrix of
+latent states <span class="math inline">\(\mathbf{V}\)</span> for all
+modeled vertices and variables, where <span class="math inline">\(\mathbf{X}_v\)</span> is the vector of traits for
+vertex <span class="math inline">\(v\)</span> and <span class="math inline">\(\text{vec}(\mathbf{X})\)</span> is a <span class="math inline">\(VJ\)</span> length vector constructed by stacking
+columns. PSEM also estimates a <span class="math inline">\(V \times
+J\)</span> matrix of process errors <span class="math inline">\(\mathbf{E}\)</span> where <span class="math inline">\(\mathbf{\epsilon}_v\)</span> is the vector of
+process errors for vertex <span class="math inline">\(v\)</span>, and
+<span class="math inline">\(\text{vec}(\mathbf{E})\)</span> is the <span class="math inline">\(TJ\)</span> vector of stacked columns.</p>
+<p>PSEM can be written in structural vector-autoregressive (SVAR)
+notation as a lag-1 SVAR model :</p>
+<p><span class="math display">\[
+\mathbf{x}_{c[e]} = \underbrace{\mathbf{P}
+\mathbf{x}_{c[e]}}_{\text{Relationships among traits}} +
+\underbrace{\rho_e \mathbf{x}_{p[e]}}_{\text{Relationship among taxa}} +
+\mathbf{\epsilon}_{c[e]}
+\]</span> where this expression is evaluated for each edge <span class="math inline">\(e\)</span> of the phylogenetic tree connecting
+child <span class="math inline">\(c[e]\)</span> with parent <span class="math inline">\(p[e]\)</span>. <span class="math inline">\(\mathbf{P}\)</span> is the <span class="math inline">\(V \times V\)</span> matrix of relationships among
+traits, and <span class="math inline">\(\mathbf{\epsilon}_v\)</span> is
+exogenous covariation for vertex <span class="math inline">\(v\)</span>:</p>
+<p><span class="math display">\[
+\mathbf{\epsilon}_t \sim \text{MVN}(\mathbf{0,GG}^T)
+\]</span> and <span class="math inline">\(\mathbf{G}\)</span> is the
+square-root of exogenous covariance <span class="math inline">\(\mathbf{GG}^T\)</span> that occurs in each time.
+<span class="math inline">\(\mathbf{G}\)</span> is then estimated by
+PSEM, and is identifiable without constraints when specified as a
+lower-triangle matrix (representing the Cholesky decomposition of the
+covariance of exogenous process errors occurring in each time).</p>
+<p>This SVAR notation can also be rewritten as a joint simultaneous
+equation model (SEM), although we do not elaborate here (<span class="citation">(<strong>thorson_graphical_2026?</strong>)</span>)</p>
+</div>
+<div id="measurement-errors" class="section level2">
+<h2>Measurement errors</h2>
+<p>PSEM includes multiple distribution for measurement errors. For
+example, if the user specifies <code>family[[j] = fixed()</code>
+then:</p>
+<p><span class="math display">\[
+y_{vj} = x_{vj} + d_{j}
+\]</span> for all vertices, where <span class="math inline">\(d_j\)</span> is an estimated mean parameter that
+is only estimated when specifying an Ornstein-Uhlenbeck process (and
+otherwise fixed at zero). Alternatively, if the user specifies
+<code>family[[j]] = gaussian()</code> then: <span class="math display">\[
+y_{vj} \sim \mathrm{Normal}( x_{vj} + d_{j}, {\sigma_j}^2)
+\]</span> and <span class="math inline">\({\sigma_j}^2\)</span> is then
+included as an estimated parameter. When estimating missing values or
+masurement errors in <span class="math inline">\(\mathbf{Y}\)</span>,
+<em>phylosem</em> must then marginalize across the latent value of
+states <span class="math inline">\(\mathbf{X}\)</span>. It does this
+using the Laplace approximation <span class="citation">(Skaug and
+Fournier 2006)</span>, as implemented using the R-package TMB <span class="citation">(Kristensen et al. 2016)</span>. Computations involving
+sparse matrices are efficient using the Matrix package <span class="citation">(Bates et al. 2023)</span> to interface with the Eigen
+library <span class="citation">(<span class="nocase">Guennebaud et
+al.</span> 2010)</span>.</p>
+</div>
+</div>
+<div id="works-cited" class="section level1 unnumbered">
+<h1 class="unnumbered">Works cited</h1>
+<div id="refs" class="references csl-bib-body hanging-indent">
+<div id="ref-bates_matrix_2023" class="csl-entry">
+Bates, Douglas, Martin Maechler, and Mikael Jagan. 2023. <em>Matrix:
+Sparse and Dense Matrix Classes and Methods</em>. <a href="https://CRAN.R-project.org/package=Matrix">https://CRAN.R-project.org/package=Matrix</a>.
+</div>
+<div id="ref-fox_structural_2006" class="csl-entry">
+Fox, John. 2006. <span>“Structural Equation Modeling with the Sem
+Package in <span>R</span>.”</span> <em>Structural Equation Modeling-a
+Multidisciplinary Journal</em> 13: 465–86.
+</div>
+<div id="ref-guennebaud_eigen_2010" class="csl-entry">
+<span class="nocase">Guennebaud, G., B. Jacob, et al.</span> 2010.
+<em>Eigen V3</em>. <a href="https://libeigen.gitlab.io/">https://libeigen.gitlab.io/</a>.
+</div>
+<div id="ref-kristensen_tmb:_2016" class="csl-entry">
+Kristensen, Kasper, Anders Nielsen, Casper W. Berg, Hans Skaug, and
+Bradley M. Bell. 2016. <span>“<span>TMB</span>: <span>Automatic</span>
+Differentiation and <span>Laplace</span> Approximation.”</span>
+<em>Journal of Statistical Software</em> 70 (5): 1–21. <a href="https://doi.org/10.18637/jss.v070.i05">https://doi.org/10.18637/jss.v070.i05</a>.
+</div>
+<div id="ref-skaug_automatic_2006" class="csl-entry">
+Skaug, Hans, and Dave Fournier. 2006. <span>“Automatic Approximation of
+the Marginal Likelihood in Non-<span>Gaussian</span> Hierarchical
+Models.”</span> <em>Computational Statistics &amp; Data Analysis</em> 51
+(2): 699–709.
+</div>
+<div id="ref-thorson_phylosem_2023" class="csl-entry">
+Thorson, James T., and Wouter van der Bijl. 2023. <span>“Phylosem:
+<span>A</span> Fast and Simple <span>R</span> Package for Phylogenetic
+Inference and Trait Imputation Using Phylogenetic Structural Equation
+Models.”</span> <em>Journal of Evolutionary Biology</em> 36 (10):
+1357–64. <a href="https://doi.org/10.1111/jeb.14234">https://doi.org/10.1111/jeb.14234</a>.
+</div>
+</div>
+</div>
+
+
+
+<!-- code folding -->
+
+
+<!-- dynamically load mathjax for compatibility with self-contained -->
+<script>
+  (function () {
+    var script = document.createElement("script");
+    script.type = "text/javascript";
+    script.src  = "https://mathjax.rstudio.com/latest/MathJax.js?config=TeX-AMS-MML_HTMLorMML";
+    document.getElementsByTagName("head")[0].appendChild(script);
+  })();
+</script>
+
+</body>
+</html>
